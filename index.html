@@ -36,6 +36,7 @@ let spawnTimer = 0;
 let sanity = 100;
 let over = false;
 let hurtTimer = 0;
+let spawnCount = 0;
 const NOTE_TEXT = [
   "make the logo bigger", "can it pop more?", "try Comic Sans", "my nephew does design",
   "make it pop", "one small change", "can we see 12 more options", "love it, but…"
@@ -55,12 +56,20 @@ canvas.addEventListener("pointerup", () => { pointerX = null; });
 canvas.addEventListener("pointercancel", () => { pointerX = null; });
 
 function spawnNote() {
+  spawnCount++;
+  // Every fourth drop is a coffee cup.
+  if (spawnCount % 4 === 0) {
+    const w = 36, h = 40;
+    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: 150 + Math.random() * 40, kind: "coffee", text: "" });
+    return;
+  }
   const w = 150, h = 44;
   notes.push({
     x: Math.random() * (W - w),
     y: -h,
     w, h,
     speed: 160 + Math.random() * 60,
+    kind: "bad",
     text: NOTE_TEXT[Math.floor(Math.random() * NOTE_TEXT.length)]
   });
 }
@@ -92,7 +101,12 @@ function update(dt) {
     notes[i].y += notes[i].speed * dt;
     if (notes[i].y > H + 20) { notes.splice(i, 1); continue; }
     if (hits(notes[i], player)) {
+      const kind = notes[i].kind;
       notes.splice(i, 1);
+      if (kind === "coffee") {
+        sanity = Math.min(100, sanity + 15);
+        continue;
+      }
       sanity = Math.max(0, sanity - 20);
       hurtTimer = 0.25;
       if (sanity === 0) over = true;
@@ -105,6 +119,26 @@ function draw() {
   ctx.fillRect(0, 0, W, H);
 
   for (const n of notes) {
+    if (n.kind === "coffee") {
+      // Simple cup: body, handle, steam.
+      ctx.fillStyle = "#fbfaf6";
+      ctx.strokeStyle = "#1c1b18";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.rect(n.x + 4, n.y + 12, 22, 24);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(n.x + 28, n.y + 23, 6, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(n.x + 11, n.y + 8);
+      ctx.quadraticCurveTo(n.x + 8, n.y + 4, n.x + 11, n.y);
+      ctx.moveTo(n.x + 19, n.y + 8);
+      ctx.quadraticCurveTo(n.x + 16, n.y + 4, n.x + 19, n.y);
+      ctx.stroke();
+      continue;
+    }
     ctx.fillStyle = "#f2d24b";
     ctx.fillRect(n.x, n.y, n.w, n.h);
     ctx.fillStyle = "#1c1b18";
