@@ -2,17 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f3f0e8">
 <title>Revisions</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #f4f1ea; overflow: hidden; }
-  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  html, body { margin: 0; height: 100%; background: #e9e5db; overflow: hidden; overscroll-behavior: none; }
+  canvas { display: block; width: 100vw; height: 100dvh; touch-action: none; -webkit-user-select: none; user-select: none; }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 <script>
-// Smallest loop: a player moves, notes fall. Plain shapes for now.
 // Every number that changes how the game feels lives here.
 const FEEL = {
   playerSpeed: 520,      // keyboard move speed, px per second
@@ -28,14 +28,35 @@ const FEEL = {
   goodEvery: 5,          // every Nth drop is a good note
   hitDamage: 20,         // sanity lost per bad note
   coffeeHeal: 15,        // sanity back per coffee
-  hurtFlash: 0.25,       // seconds the file stays red after a hit
+  hurtFlash: 0.25,       // seconds the file stays flashed after a hit
   goodNotePoints: 1,     // points per good note caught
+  shakeStrength: 7,      // screen shake on a hit, px
+  shakeTime: 0.28,       // how long the shake lasts, seconds
+  hitFlash: 0.12,        // how long the screen flash lasts, seconds
 };
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 
+const C = {
+  desk: "#e6e2d8",
+  paper: "#f4f1ea",
+  grid: "rgba(28, 27, 24, 0.055)",
+  ink: "#1b1a17",
+  inkSoft: "#6d685e",
+  line: "#d9d3c6",
+  accent: "#2440ff",
+  sticky: "#f5d64e",
+  stickyEdge: "#d9b62c",
+  stickyShade: "rgba(60, 45, 0, 0.16)",
+  card: "#fbfaf7",
+  danger: "#e0482c",
+};
+const SANS = 'system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
 let W = 0, H = 0;
+let stage = { x: 0, w: 0 };
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth;
@@ -43,11 +64,13 @@ function resize() {
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  stage.w = Math.min(W, 480);
+  stage.x = Math.round((W - stage.w) / 2);
 }
 window.addEventListener("resize", resize);
 resize();
 
-const player = { x: 0, y: 0, w: 64, h: 48, speed: FEEL.playerSpeed };
+const player = { x: 0, y: 0, w: 76, h: 58, speed: FEEL.playerSpeed };
 const keys = {};
 let pointerX = null;
 const notes = [];
@@ -58,14 +81,17 @@ let hurtTimer = 0;
 let spawnCount = 0;
 let caught = 0;
 let elapsed = 0;
+let shake = 0;
+let flash = 0;
+const pops = []; // little "+1" / "-20" labels that float up
 const NOTE_TEXT = [
   "make the logo bigger", "can it pop more?", "try Comic Sans", "my nephew does design",
   "make it pop", "one small change", "can we see 12 more options", "love it, but…"
 ];
 
 function resetPlayer() {
-  player.x = W / 2 - player.w / 2;
-  player.y = H - player.h - 40;
+  player.x = stage.x + stage.w / 2 - player.w / 2;
+  player.y = H - player.h - 44;
 }
 resetPlayer();
 
@@ -78,26 +104,32 @@ canvas.addEventListener("pointercancel", () => { pointerX = null; });
 
 function spawnNote() {
   spawnCount++;
+  const left = stage.x + 12, right = stage.x + stage.w - 12;
+  const place = (w) => left + Math.random() * Math.max(1, right - left - w);
   // Every fourth drop is a coffee cup, every fifth is a good note.
   if (spawnCount % FEEL.goodEvery === 0) {
     const GOOD = ["approved", "love it", "ship it"];
-    const w = 110, h = 40;
-    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: FEEL.goodSpeedMin + Math.random() * FEEL.goodSpeedVar, kind: "good", text: GOOD[Math.floor(Math.random() * GOOD.length)] });
+    const w = 104, h = 38;
+    notes.push({ x: place(w), y: -h, w, h, speed: FEEL.goodSpeedMin + Math.random() * FEEL.goodSpeedVar, kind: "good", text: GOOD[Math.floor(Math.random() * GOOD.length)], tilt: 0 });
     return;
   }
   if (spawnCount % FEEL.coffeeEvery === 0) {
-    const w = 36, h = 40;
-    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: FEEL.coffeeSpeedMin + Math.random() * FEEL.coffeeSpeedVar, kind: "coffee", text: "" });
+    const w = 40, h = 44;
+    notes.push({ x: place(w), y: -h, w, h, speed: FEEL.coffeeSpeedMin + Math.random() * FEEL.coffeeSpeedVar, kind: "coffee", text: "", tilt: 0 });
     return;
   }
-  const w = 150, h = 44;
+  const text = NOTE_TEXT[Math.floor(Math.random() * NOTE_TEXT.length)];
+  ctx.font = "500 13px " + SANS;
+  const w = Math.min(stage.w - 24, Math.ceil(ctx.measureText(text).width) + 28);
+  const h = 46;
   notes.push({
-    x: Math.random() * (W - w),
+    x: place(w),
     y: -h,
     w, h,
     speed: FEEL.fallSpeedMin + Math.random() * FEEL.fallSpeedVar,
     kind: "bad",
-    text: NOTE_TEXT[Math.floor(Math.random() * NOTE_TEXT.length)]
+    text,
+    tilt: (Math.random() - 0.5) * 0.12
   });
 }
 
@@ -105,10 +137,21 @@ function hits(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+function pop(text, x, y, color) {
+  pops.push({ text, x, y, color, t: 0 });
+}
+
 function update(dt) {
   if (over) return;
   elapsed += dt;
   hurtTimer = Math.max(0, hurtTimer - dt);
+  shake = Math.max(0, shake - dt);
+  flash = Math.max(0, flash - dt);
+  for (let i = pops.length - 1; i >= 0; i--) {
+    pops[i].t += dt;
+    if (pops[i].t > 0.8) pops.splice(i, 1);
+  }
+
   let dir = 0;
   if (keys.ArrowLeft || keys.a || keys.A) dir -= 1;
   if (keys.ArrowRight || keys.d || keys.D) dir += 1;
@@ -117,8 +160,8 @@ function update(dt) {
     const target = pointerX - player.w / 2;
     player.x += (target - player.x) * Math.min(1, dt * FEEL.touchFollow);
   }
-  player.x = Math.max(0, Math.min(W - player.w, player.x));
-  player.y = H - player.h - 40;
+  player.x = Math.max(stage.x + 6, Math.min(stage.x + stage.w - player.w - 6, player.x));
+  player.y = H - player.h - 44;
 
   spawnTimer -= dt;
   if (spawnTimer <= 0) {
@@ -129,96 +172,305 @@ function update(dt) {
     notes[i].y += notes[i].speed * dt;
     if (notes[i].y > H + 20) { notes.splice(i, 1); continue; }
     if (hits(notes[i], player)) {
-      const kind = notes[i].kind;
+      const n = notes[i];
       notes.splice(i, 1);
-      if (kind === "good") {
+      const cx = player.x + player.w / 2;
+      if (n.kind === "good") {
         caught += FEEL.goodNotePoints;
+        pop("+" + FEEL.goodNotePoints, cx, player.y - 8, C.accent);
         continue;
       }
-      if (kind === "coffee") {
+      if (n.kind === "coffee") {
         sanity = Math.min(100, sanity + FEEL.coffeeHeal);
+        pop("+" + FEEL.coffeeHeal, cx, player.y - 8, C.ink);
         continue;
       }
       sanity = Math.max(0, sanity - FEEL.hitDamage);
       hurtTimer = FEEL.hurtFlash;
+      shake = FEEL.shakeTime;
+      flash = FEEL.hitFlash;
+      pop("-" + FEEL.hitDamage, cx, player.y - 8, C.danger);
       if (sanity === 0) over = true;
     }
   }
 }
 
-function draw() {
-  ctx.fillStyle = "#f4f1ea";
+// ---------- drawing ----------
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawBackground() {
+  ctx.fillStyle = C.desk;
   ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = C.paper;
+  ctx.fillRect(stage.x, 0, stage.w, H);
+
+  // Faint grid on the artboard.
+  ctx.strokeStyle = C.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const g = 24;
+  for (let x = stage.x + g; x < stage.x + stage.w; x += g) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
+  for (let y = g; y < H; y += g) { ctx.moveTo(stage.x, y + 0.5); ctx.lineTo(stage.x + stage.w, y + 0.5); }
+  ctx.stroke();
+
+  if (stage.w < W) {
+    ctx.strokeStyle = "#cfc9bb";
+    ctx.beginPath();
+    ctx.moveTo(stage.x + 0.5, 0); ctx.lineTo(stage.x + 0.5, H);
+    ctx.moveTo(stage.x + stage.w - 0.5, 0); ctx.lineTo(stage.x + stage.w - 0.5, H);
+    ctx.stroke();
+  }
+}
+
+function drawSticky(n) {
+  ctx.save();
+  ctx.translate(n.x + n.w / 2, n.y + n.h / 2);
+  ctx.rotate(n.tilt);
+  const x = -n.w / 2, y = -n.h / 2, fold = 11;
+  ctx.shadowColor = C.stickyShade;
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = C.sticky;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + n.w, y);
+  ctx.lineTo(x + n.w, y + n.h - fold);
+  ctx.lineTo(x + n.w - fold, y + n.h);
+  ctx.lineTo(x, y + n.h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  // Folded corner.
+  ctx.fillStyle = "#e3c23a";
+  ctx.beginPath();
+  ctx.moveTo(x + n.w, y + n.h - fold);
+  ctx.lineTo(x + n.w - fold, y + n.h - fold);
+  ctx.lineTo(x + n.w - fold, y + n.h);
+  ctx.closePath();
+  ctx.fill();
+  // A strip of tape at the top, slightly off center.
+  ctx.fillStyle = "rgba(255,255,255,0.38)";
+  ctx.fillRect(-16, y - 5, 32, 10);
+
+  ctx.fillStyle = C.ink;
+  ctx.font = "500 13px " + SANS;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(n.text, -2, 1);
+  ctx.restore();
+}
+
+function drawGood(n) {
+  ctx.save();
+  ctx.shadowColor = "rgba(20, 20, 40, 0.12)";
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+  ctx.fillStyle = C.card;
+  roundRect(n.x, n.y, n.w, n.h, 8);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = C.accent;
+  ctx.lineWidth = 1.5;
+  roundRect(n.x + 0.75, n.y + 0.75, n.w - 1.5, n.h - 1.5, 8);
+  ctx.stroke();
+  // Check mark.
+  ctx.strokeStyle = C.accent;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(n.x + 12, n.y + n.h / 2);
+  ctx.lineTo(n.x + 16, n.y + n.h / 2 + 4);
+  ctx.lineTo(n.x + 23, n.y + n.h / 2 - 4);
+  ctx.stroke();
+  ctx.fillStyle = C.accent;
+  ctx.font = "600 13px " + SANS;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(n.text, n.x + 31, n.y + n.h / 2 + 0.5);
+  ctx.restore();
+}
+
+function drawCoffee(n) {
+  const x = n.x, y = n.y;
+  ctx.save();
+  ctx.lineWidth = 1.75;
+  ctx.strokeStyle = C.ink;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  // Steam.
+  ctx.strokeStyle = "rgba(27,26,23,0.55)";
+  ctx.beginPath();
+  ctx.moveTo(x + 14, y + 9); ctx.bezierCurveTo(x + 10, y + 6, x + 18, y + 4, x + 14, y + 1);
+  ctx.moveTo(x + 22, y + 9); ctx.bezierCurveTo(x + 18, y + 6, x + 26, y + 4, x + 22, y + 1);
+  ctx.stroke();
+  // Cup body.
+  ctx.strokeStyle = C.ink;
+  ctx.fillStyle = C.card;
+  ctx.beginPath();
+  ctx.moveTo(x + 5, y + 13);
+  ctx.lineTo(x + 31, y + 13);
+  ctx.lineTo(x + 28.5, y + 36);
+  ctx.quadraticCurveTo(x + 28, y + 39, x + 25, y + 39);
+  ctx.lineTo(x + 11, y + 39);
+  ctx.quadraticCurveTo(x + 8, y + 39, x + 7.5, y + 36);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Coffee surface.
+  ctx.fillStyle = "#6b4a32";
+  ctx.beginPath();
+  ctx.ellipse(x + 18, y + 14, 12, 2.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Handle.
+  ctx.beginPath();
+  ctx.moveTo(x + 30.5, y + 18);
+  ctx.bezierCurveTo(x + 40, y + 18, x + 39, y + 30, x + 29.5, y + 30);
+  ctx.stroke();
+  // Accent band.
+  ctx.fillStyle = C.accent;
+  ctx.fillRect(x + 7.2, y + 23, 21.6, 4);
+  ctx.restore();
+}
+
+function drawPlayer() {
+  const { x, y, w, h } = player;
+  ctx.save();
+  // Artboard.
+  ctx.shadowColor = "rgba(27,26,23,0.14)";
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, w, h);
+  ctx.shadowColor = "transparent";
+
+  // Tiny layout inside the artboard: a headline bar and two text lines.
+  ctx.fillStyle = hurtTimer > 0 ? C.danger : C.ink;
+  ctx.fillRect(x + 10, y + 13, w * 0.46, 6);
+  ctx.fillStyle = "#c9c3b6";
+  ctx.fillRect(x + 10, y + 27, w - 20, 3);
+  ctx.fillRect(x + 10, y + 34, w - 32, 3);
+
+  // Selection outline and handles, like a selected frame in a design tool.
+  const sel = hurtTimer > 0 ? C.danger : C.accent;
+  ctx.strokeStyle = sel;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x - 0.75, y - 0.75, w + 1.5, h + 1.5);
+  ctx.fillStyle = "#ffffff";
+  const hs = 6;
+  for (const [hx, hy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+    ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
+    ctx.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+  }
+  // Layer name tag.
+  ctx.font = "10px " + MONO;
+  const label = "final_v7";
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = sel;
+  ctx.fillRect(x - 1, y - 17, tw + 8, 14);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + 3, y - 10);
+  ctx.restore();
+}
+
+function drawHud() {
+  const pad = 18;
+  const left = stage.x + pad, right = stage.x + stage.w - pad;
+  // HUD backing so falling notes never sit on top of the numbers.
+  ctx.fillStyle = C.paper;
+  ctx.fillRect(stage.x, 0, stage.w, 58);
+  ctx.strokeStyle = C.line;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(stage.x, 58.5); ctx.lineTo(stage.x + stage.w, 58.5);
+  ctx.stroke();
+
+  // Top row: title, time, score.
+  ctx.font = "600 11px " + MONO;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.fillStyle = C.ink;
+  ctx.fillText("REVISIONS", left, 22);
+  ctx.font = "11px " + MONO;
+  ctx.textAlign = "center";
+  ctx.fillStyle = C.inkSoft;
+  ctx.fillText(String(Math.floor(elapsed)).padStart(2, "0") + "s", stage.x + stage.w / 2, 22);
+  ctx.textAlign = "right";
+  ctx.fillStyle = C.ink;
+  ctx.fillText("SCORE " + String(Math.floor(elapsed) + caught).padStart(3, "0"), right, 22);
+
+  // Second row: sanity label, meter, value.
+  ctx.font = "11px " + MONO;
+  ctx.textAlign = "left";
+  ctx.fillStyle = C.inkSoft;
+  ctx.fillText("SANITY", left, 44);
+  const labelW = 52, valW = 30;
+  const bx = left + labelW, by = 36, bw = right - valW - bx, bh = 8;
+  ctx.fillStyle = "#e3ded2";
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = sanity <= 20 ? C.danger : C.accent;
+  ctx.fillRect(bx, by, bw * sanity / 100, bh);
+  ctx.fillStyle = C.paper;
+  for (let i = 1; i < 20; i++) ctx.fillRect(bx + (bw * i) / 20 - 0.5, by, 1, bh);
+  ctx.fillStyle = sanity <= 20 ? C.danger : C.ink;
+  ctx.textAlign = "right";
+  ctx.fillText(String(sanity).padStart(3, "0"), right, 44);
+}
+
+function draw() {
+  ctx.save();
+  if (shake > 0) {
+    const k = shake / FEEL.shakeTime;
+    const amt = FEEL.shakeStrength * k;
+    ctx.translate((Math.random() - 0.5) * 2 * amt, (Math.random() - 0.5) * 2 * amt);
+  }
+  drawBackground();
 
   for (const n of notes) {
-    if (n.kind === "coffee") {
-      // Simple cup: body, handle, steam.
-      ctx.fillStyle = "#fbfaf6";
-      ctx.strokeStyle = "#1c1b18";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.rect(n.x + 4, n.y + 12, 22, 24);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(n.x + 28, n.y + 23, 6, -Math.PI / 2, Math.PI / 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(n.x + 11, n.y + 8);
-      ctx.quadraticCurveTo(n.x + 8, n.y + 4, n.x + 11, n.y);
-      ctx.moveTo(n.x + 19, n.y + 8);
-      ctx.quadraticCurveTo(n.x + 16, n.y + 4, n.x + 19, n.y);
-      ctx.stroke();
-      continue;
-    }
-    if (n.kind === "good") {
-      ctx.fillStyle = "#fbfaf6";
-      ctx.fillRect(n.x, n.y, n.w, n.h);
-      ctx.strokeStyle = "#2b4bff";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(n.x + 1, n.y + 1, n.w - 2, n.h - 2);
-      ctx.fillStyle = "#2b4bff";
-      ctx.font = "600 13px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(n.text, n.x + n.w / 2, n.y + n.h / 2);
-      continue;
-    }
-    ctx.fillStyle = "#f2d24b";
-    ctx.fillRect(n.x, n.y, n.w, n.h);
-    ctx.fillStyle = "#1c1b18";
-    ctx.font = "13px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(n.text, n.x + n.w / 2, n.y + n.h / 2, n.w - 12);
+    if (n.kind === "coffee") drawCoffee(n);
+    else if (n.kind === "good") drawGood(n);
+    else drawSticky(n);
   }
 
-  ctx.fillStyle = hurtTimer > 0 ? "#d9482b" : "#2b4bff";
-  ctx.fillRect(player.x, player.y, player.w, player.h);
+  drawPlayer();
 
-  // Sanity bar
-  const bw = Math.min(220, W - 32);
-  ctx.fillStyle = "#1c1b18";
-  ctx.font = "12px ui-monospace, monospace";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText("SANITY " + sanity, 16, 26);
-  ctx.fillStyle = "#ddd8cc";
-  ctx.fillRect(16, 34, bw, 8);
-  ctx.fillStyle = "#2b4bff";
-  ctx.fillRect(16, 34, bw * sanity / 100, 8);
-  ctx.fillStyle = "#1c1b18";
-  ctx.textAlign = "right";
-  ctx.fillText("SCORE " + (Math.floor(elapsed) + caught), W - 16, 26);
+  for (const p of pops) {
+    ctx.globalAlpha = 1 - p.t / 0.8;
+    ctx.fillStyle = p.color;
+    ctx.font = "600 13px " + MONO;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(p.text, p.x, p.y - p.t * 36);
+    ctx.globalAlpha = 1;
+  }
+
+  drawHud();
+
+  if (flash > 0) {
+    ctx.fillStyle = "rgba(224, 72, 44, " + (0.22 * flash / FEEL.hitFlash) + ")";
+    ctx.fillRect(0, 0, W, H);
+  }
 
   if (over) {
-    ctx.fillStyle = "rgba(244,241,234,0.85)";
+    ctx.fillStyle = "rgba(244,241,234,0.88)";
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#1c1b18";
-    ctx.font = "600 28px system-ui, sans-serif";
+    ctx.fillStyle = C.ink;
+    ctx.font = "600 28px " + SANS;
     ctx.textAlign = "center";
     ctx.fillText("Back to the drawing board.", W / 2, H / 2);
   }
+  ctx.restore();
 }
 
 let last = performance.now();
@@ -232,7 +484,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Exposed for testing.
-window.__game = { player, notes, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
+window.__game = { player, notes, stage, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
 </script>
 </body>
 </html>
