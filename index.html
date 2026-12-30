@@ -33,6 +33,9 @@ const FEEL = {
   shakeStrength: 7,      // screen shake on a hit, px
   shakeTime: 0.28,       // how long the shake lasts, seconds
   hitFlash: 0.12,        // how long the screen flash lasts, seconds
+  roundLength: 60,       // seconds to survive to ship the project
+  rampSpeed: 1.6,        // fall speed multiplier reached by the end of the round
+  rampSpawn: 0.5,        // spawn interval multiplier reached by the end (lower = more drops)
 };
 
 const canvas = document.getElementById("game");
@@ -81,6 +84,8 @@ let hurtTimer = 0;
 let spawnCount = 0;
 let caught = 0;
 let elapsed = 0;
+let state = "start";   // start | play | won | lost
+let buttons = [];      // clickable buttons drawn this frame
 let shake = 0;
 let flash = 0;
 const pops = []; // little "+1" / "-20" labels that float up
@@ -97,7 +102,22 @@ resetPlayer();
 
 window.addEventListener("keydown", (e) => { keys[e.key] = true; });
 window.addEventListener("keyup", (e) => { keys[e.key] = false; });
-canvas.addEventListener("pointerdown", (e) => { pointerX = e.clientX; });
+function pressButton(x, y) {
+  for (const b of buttons) {
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      if (b.action === "play") startRound();
+      return true;
+    }
+  }
+  return false;
+}
+canvas.addEventListener("pointerdown", (e) => {
+  if (state !== "play") { pressButton(e.clientX, e.clientY); return; }
+  pointerX = e.clientX;
+});
+window.addEventListener("keydown", (e) => {
+  if ((e.key === " " || e.key === "Enter") && state !== "play") { e.preventDefault(); startRound(); }
+});
 canvas.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType === "touch") pointerX = e.clientX; });
 canvas.addEventListener("pointerup", () => { pointerX = null; });
 canvas.addEventListener("pointercancel", () => { pointerX = null; });
@@ -141,9 +161,35 @@ function pop(text, x, y, color) {
   pops.push({ text, x, y, color, t: 0 });
 }
 
+function progress() {
+  return Math.min(1, elapsed / FEEL.roundLength);
+}
+
+function startRound() {
+  notes.length = 0;
+  pops.length = 0;
+  sanity = 100;
+  over = false;
+  caught = 0;
+  elapsed = 0;
+  spawnCount = 0;
+  spawnTimer = 0.4;
+  shake = 0;
+  flash = 0;
+  hurtTimer = 0;
+  pointerX = null;
+  resetPlayer();
+  state = "play";
+}
+
 function update(dt) {
-  if (over) return;
+  if (state !== "play") return;
   elapsed += dt;
+  if (elapsed >= FEEL.roundLength) {
+    elapsed = FEEL.roundLength;
+    state = "won";
+    return;
+  }
   hurtTimer = Math.max(0, hurtTimer - dt);
   shake = Math.max(0, shake - dt);
   flash = Math.max(0, flash - dt);
@@ -166,10 +212,10 @@ function update(dt) {
   spawnTimer -= dt;
   if (spawnTimer <= 0) {
     spawnNote();
-    spawnTimer = FEEL.spawnEvery;
+    spawnTimer = FEEL.spawnEvery * (1 + (FEEL.rampSpawn - 1) * progress());
   }
   for (let i = notes.length - 1; i >= 0; i--) {
-    notes[i].y += notes[i].speed * dt;
+    notes[i].y += notes[i].speed * (1 + (FEEL.rampSpeed - 1) * progress()) * dt;
     if (notes[i].y > H + 20) { notes.splice(i, 1); continue; }
     if (hits(notes[i], player)) {
       const n = notes[i];
@@ -190,7 +236,7 @@ function update(dt) {
       shake = FEEL.shakeTime;
       flash = FEEL.hitFlash;
       pop("-" + FEEL.hitDamage, cx, player.y - 8, C.danger);
-      if (sanity === 0) over = true;
+      if (sanity === 0) { over = true; state = "lost"; }
     }
   }
 }
@@ -405,7 +451,8 @@ function drawHud() {
   ctx.font = "11px " + MONO;
   ctx.textAlign = "center";
   ctx.fillStyle = C.inkSoft;
-  ctx.fillText(String(Math.floor(elapsed)).padStart(2, "0") + "s", stage.x + stage.w / 2, 22);
+  const remaining = Math.max(0, Math.ceil(FEEL.roundLength - elapsed));
+  ctx.fillText("0:" + String(remaining).padStart(2, "0"), stage.x + stage.w / 2, 22);
   ctx.textAlign = "right";
   ctx.fillStyle = C.ink;
   ctx.fillText("SCORE " + String(Math.floor(elapsed) + caught).padStart(3, "0"), right, 22);
@@ -426,6 +473,105 @@ function drawHud() {
   ctx.fillStyle = sanity <= 20 ? C.danger : C.ink;
   ctx.textAlign = "right";
   ctx.fillText(String(sanity).padStart(3, "0"), right, 44);
+}
+
+
+function drawButton(label, cx, y, primary) {
+  ctx.font = "600 16px " + SANS;
+  const w = Math.max(180, ctx.measureText(label).width + 64);
+  const h = 52;
+  const x = cx - w / 2;
+  ctx.fillStyle = primary ? C.accent : C.ink;
+  roundRect(x, y, w, h, 6);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, cx, y + h / 2 + 1);
+  buttons.push({ x, y, w, h, action: "play" });
+  return h;
+}
+
+function drawScreen() {
+  buttons = [];
+  const cx = stage.x + stage.w / 2;
+  const narrow = stage.w < 420;
+  ctx.fillStyle = C.paper;
+  ctx.fillRect(stage.x, 0, stage.w, H);
+  if (state === "start") {
+    // keep the grid visible on the title screen
+    ctx.save();
+    ctx.strokeStyle = C.grid;
+    ctx.beginPath();
+    for (let x = stage.x + 24; x < stage.x + stage.w; x += 24) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
+    for (let y = 24; y < H; y += 24) { ctx.moveTo(stage.x, y + 0.5); ctx.lineTo(stage.x + stage.w, y + 0.5); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  let y = H * 0.26;
+
+  if (state === "start") {
+    ctx.fillStyle = C.inkSoft;
+    ctx.font = "11px " + MONO;
+    ctx.fillText("A 60 SECOND ROUND OF CLIENT FEEDBACK", cx, y);
+    y += narrow ? 64 : 76;
+    ctx.fillStyle = C.ink;
+    ctx.font = "700 " + (narrow ? 64 : 76) + "px " + SANS;
+    ctx.fillText("Revisions", cx, y);
+    y += 40;
+    ctx.fillStyle = C.ink;
+    ctx.font = "16px " + SANS;
+    const lines = ["Dodge the notes. Catch the coffee.", "Grab the good ones. Try to stay sane."];
+    for (const l of lines) { ctx.fillText(l, cx, y); y += 24; }
+    y += 28;
+    drawButton("Play", cx, y, true);
+    y += 52 + 34;
+    ctx.fillStyle = C.inkSoft;
+    ctx.font = "11px " + MONO;
+    ctx.fillText(narrow ? "SLIDE YOUR THUMB TO MOVE" : "ARROWS OR A / D TO MOVE", cx, y);
+    return;
+  }
+
+  const won = state === "won";
+  const score = Math.floor(elapsed) + caught;
+  ctx.fillStyle = won ? C.accent : C.danger;
+  ctx.font = "11px " + MONO;
+  ctx.fillText(won ? "ROUND COMPLETE" : "SANITY 000", cx, y);
+  y += narrow ? 60 : 70;
+  ctx.fillStyle = C.ink;
+  ctx.font = "700 " + (won ? (narrow ? 64 : 76) : (narrow ? 40 : 46)) + "px " + SANS;
+  ctx.fillText(won ? "Shipped." : "Back to the", cx, y);
+  if (!won) {
+    y += narrow ? 46 : 52;
+    ctx.fillText("drawing board.", cx, y);
+  }
+  y += 44;
+  ctx.font = "16px " + SANS;
+  ctx.fillStyle = C.ink;
+  ctx.fillText(won ? "Somehow, everyone signed off." : "It happens. It happens a lot.", cx, y);
+
+  // Score block
+  y += 40;
+  const bw = Math.min(280, stage.w - 48), bh = 76;
+  ctx.strokeStyle = C.line;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(cx - bw / 2 + 0.5, y + 0.5, bw, bh);
+  ctx.font = "11px " + MONO;
+  ctx.fillStyle = C.inkSoft;
+  ctx.textAlign = "left";
+  ctx.fillText("SCORE", cx - bw / 2 + 16, y + 28);
+  ctx.fillText("GOOD NOTES", cx - bw / 2 + 16, y + 54);
+  ctx.textAlign = "right";
+  ctx.fillStyle = C.ink;
+  ctx.font = "600 14px " + MONO;
+  ctx.fillText(String(score).padStart(3, "0"), cx + bw / 2 - 16, y + 28);
+  ctx.fillText(String(caught).padStart(2, "0"), cx + bw / 2 - 16, y + 54);
+  y += bh + 32;
+  ctx.textAlign = "center";
+  drawButton("Play again", cx, y, true);
 }
 
 function draw() {
@@ -462,14 +608,7 @@ function draw() {
     ctx.fillRect(0, 0, W, H);
   }
 
-  if (over) {
-    ctx.fillStyle = "rgba(244,241,234,0.88)";
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = C.ink;
-    ctx.font = "600 28px " + SANS;
-    ctx.textAlign = "center";
-    ctx.fillText("Back to the drawing board.", W / 2, H / 2);
-  }
+  if (state !== "play") drawScreen();
   ctx.restore();
 }
 
@@ -484,7 +623,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Exposed for testing.
-window.__game = { player, notes, stage, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
+window.__game = { player, notes, stage, startRound, get state() { return state; }, get buttons() { return buttons; }, get elapsed() { return elapsed; }, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
 </script>
 </body>
 </html>
