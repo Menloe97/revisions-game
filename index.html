@@ -13,6 +13,25 @@
 <canvas id="game"></canvas>
 <script>
 // Smallest loop: a player moves, notes fall. Plain shapes for now.
+// Every number that changes how the game feels lives here.
+const FEEL = {
+  playerSpeed: 420,      // keyboard move speed, px per second
+  touchFollow: 18,       // how quickly the file catches up to your thumb (higher = snappier)
+  spawnEvery: 0.9,       // seconds between drops at the start
+  fallSpeedMin: 160,     // slowest bad note, px per second
+  fallSpeedVar: 60,      // extra random speed on top of the minimum
+  goodSpeedMin: 150,     // slowest good note
+  goodSpeedVar: 50,
+  coffeeSpeedMin: 150,   // slowest coffee cup
+  coffeeSpeedVar: 40,
+  coffeeEvery: 4,        // every Nth drop is coffee
+  goodEvery: 5,          // every Nth drop is a good note
+  hitDamage: 20,         // sanity lost per bad note
+  coffeeHeal: 15,        // sanity back per coffee
+  hurtFlash: 0.25,       // seconds the file stays red after a hit
+  goodNotePoints: 1,     // points per good note caught
+};
+
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 
@@ -28,7 +47,7 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
-const player = { x: 0, y: 0, w: 64, h: 48, speed: 420 };
+const player = { x: 0, y: 0, w: 64, h: 48, speed: FEEL.playerSpeed };
 const keys = {};
 let pointerX = null;
 const notes = [];
@@ -60,15 +79,15 @@ canvas.addEventListener("pointercancel", () => { pointerX = null; });
 function spawnNote() {
   spawnCount++;
   // Every fourth drop is a coffee cup, every fifth is a good note.
-  if (spawnCount % 5 === 0) {
+  if (spawnCount % FEEL.goodEvery === 0) {
     const GOOD = ["approved", "love it", "ship it"];
     const w = 110, h = 40;
-    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: 150 + Math.random() * 50, kind: "good", text: GOOD[Math.floor(Math.random() * GOOD.length)] });
+    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: FEEL.goodSpeedMin + Math.random() * FEEL.goodSpeedVar, kind: "good", text: GOOD[Math.floor(Math.random() * GOOD.length)] });
     return;
   }
-  if (spawnCount % 4 === 0) {
+  if (spawnCount % FEEL.coffeeEvery === 0) {
     const w = 36, h = 40;
-    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: 150 + Math.random() * 40, kind: "coffee", text: "" });
+    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: FEEL.coffeeSpeedMin + Math.random() * FEEL.coffeeSpeedVar, kind: "coffee", text: "" });
     return;
   }
   const w = 150, h = 44;
@@ -76,7 +95,7 @@ function spawnNote() {
     x: Math.random() * (W - w),
     y: -h,
     w, h,
-    speed: 160 + Math.random() * 60,
+    speed: FEEL.fallSpeedMin + Math.random() * FEEL.fallSpeedVar,
     kind: "bad",
     text: NOTE_TEXT[Math.floor(Math.random() * NOTE_TEXT.length)]
   });
@@ -96,7 +115,7 @@ function update(dt) {
   player.x += dir * player.speed * dt;
   if (pointerX !== null) {
     const target = pointerX - player.w / 2;
-    player.x += (target - player.x) * Math.min(1, dt * 18);
+    player.x += (target - player.x) * Math.min(1, dt * FEEL.touchFollow);
   }
   player.x = Math.max(0, Math.min(W - player.w, player.x));
   player.y = H - player.h - 40;
@@ -104,7 +123,7 @@ function update(dt) {
   spawnTimer -= dt;
   if (spawnTimer <= 0) {
     spawnNote();
-    spawnTimer = 0.9;
+    spawnTimer = FEEL.spawnEvery;
   }
   for (let i = notes.length - 1; i >= 0; i--) {
     notes[i].y += notes[i].speed * dt;
@@ -113,15 +132,15 @@ function update(dt) {
       const kind = notes[i].kind;
       notes.splice(i, 1);
       if (kind === "good") {
-        caught++;
+        caught += FEEL.goodNotePoints;
         continue;
       }
       if (kind === "coffee") {
-        sanity = Math.min(100, sanity + 15);
+        sanity = Math.min(100, sanity + FEEL.coffeeHeal);
         continue;
       }
-      sanity = Math.max(0, sanity - 20);
-      hurtTimer = 0.25;
+      sanity = Math.max(0, sanity - FEEL.hitDamage);
+      hurtTimer = FEEL.hurtFlash;
       if (sanity === 0) over = true;
     }
   }
