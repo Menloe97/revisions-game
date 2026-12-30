@@ -725,8 +725,9 @@ function draw() {
     ctx.fillRect(0, 0, W, H);
   }
 
-  if (state !== "play") drawScreen();
   ctx.restore();
+  // End screens are drawn without the shake offset, so a hit right before losing never leaves a sliver of a note at the edge.
+  if (state !== "play") drawScreen();
 }
 
 let last = performance.now();
