@@ -33,6 +33,9 @@ const keys = {};
 let pointerX = null;
 const notes = [];
 let spawnTimer = 0;
+let sanity = 100;
+let over = false;
+let hurtTimer = 0;
 const NOTE_TEXT = [
   "make the logo bigger", "can it pop more?", "try Comic Sans", "my nephew does design",
   "make it pop", "one small change", "can we see 12 more options", "love it, but…"
@@ -62,7 +65,13 @@ function spawnNote() {
   });
 }
 
+function hits(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
 function update(dt) {
+  if (over) return;
+  hurtTimer = Math.max(0, hurtTimer - dt);
   let dir = 0;
   if (keys.ArrowLeft || keys.a || keys.A) dir -= 1;
   if (keys.ArrowRight || keys.d || keys.D) dir += 1;
@@ -81,7 +90,13 @@ function update(dt) {
   }
   for (let i = notes.length - 1; i >= 0; i--) {
     notes[i].y += notes[i].speed * dt;
-    if (notes[i].y > H + 20) notes.splice(i, 1);
+    if (notes[i].y > H + 20) { notes.splice(i, 1); continue; }
+    if (hits(notes[i], player)) {
+      notes.splice(i, 1);
+      sanity = Math.max(0, sanity - 20);
+      hurtTimer = 0.25;
+      if (sanity === 0) over = true;
+    }
   }
 }
 
@@ -99,8 +114,29 @@ function draw() {
     ctx.fillText(n.text, n.x + n.w / 2, n.y + n.h / 2, n.w - 12);
   }
 
-  ctx.fillStyle = "#2b4bff";
+  ctx.fillStyle = hurtTimer > 0 ? "#d9482b" : "#2b4bff";
   ctx.fillRect(player.x, player.y, player.w, player.h);
+
+  // Sanity bar
+  const bw = Math.min(220, W - 32);
+  ctx.fillStyle = "#1c1b18";
+  ctx.font = "12px ui-monospace, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText("SANITY " + sanity, 16, 26);
+  ctx.fillStyle = "#ddd8cc";
+  ctx.fillRect(16, 34, bw, 8);
+  ctx.fillStyle = "#2b4bff";
+  ctx.fillRect(16, 34, bw * sanity / 100, 8);
+
+  if (over) {
+    ctx.fillStyle = "rgba(244,241,234,0.85)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#1c1b18";
+    ctx.font = "600 28px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Back to the drawing board.", W / 2, H / 2);
+  }
 }
 
 let last = performance.now();
@@ -114,7 +150,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Exposed for testing.
-window.__game = { player, notes };
+window.__game = { player, notes, get sanity() { return sanity; }, get over() { return over; } };
 </script>
 </body>
 </html>
