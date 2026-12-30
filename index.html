@@ -30,7 +30,9 @@ const FEEL = {
   hitDamage: 20,         // sanity lost per bad note
   coffeeHeal: 15,        // sanity back per coffee
   hurtFlash: 0.25,       // seconds the file stays flashed after a hit
-  goodNotePoints: 1,     // points per good note caught
+  goodNotePoints: 5,     // base points per good note caught
+  comboStep: 1,          // multiplier added per consecutive good note
+  comboMax: 4,           // highest combo multiplier
   shakeStrength: 7,      // screen shake on a hit, px
   shakeTime: 0.28,       // how long the shake lasts, seconds
   hitFlash: 0.12,        // how long the screen flash lasts, seconds
@@ -84,7 +86,9 @@ let sanity = 100;
 let over = false;
 let hurtTimer = 0;
 let spawnCount = 0;
-let caught = 0;
+let caught = 0;       // good notes caught
+let bonus = 0;        // points earned from good notes
+let combo = 0;        // current good-note multiplier, reset by a hit
 let elapsed = 0;
 const BEST_KEY = "revisions-best";
 let best = 0;
@@ -183,8 +187,12 @@ function progress() {
   return Math.min(1, elapsed / FEEL.roundLength);
 }
 
+function currentScore() {
+  return Math.floor(elapsed) + bonus;
+}
+
 function saveBest() {
-  const score = Math.floor(elapsed) + caught;
+  const score = currentScore();
   newBest = score > best;
   if (newBest) {
     best = score;
@@ -199,6 +207,8 @@ function startRound() {
   sanity = 100;
   over = false;
   caught = 0;
+  bonus = 0;
+  combo = 0;
   elapsed = 0;
   spawnCount = 0;
   spawnTimer = 0.4;
@@ -255,8 +265,11 @@ function update(dt) {
       notes.splice(i, 1);
       const cx = player.x + player.w / 2;
       if (n.kind === "good") {
-        caught += FEEL.goodNotePoints;
-        pop("+" + FEEL.goodNotePoints, cx, player.y - 8, C.accent);
+        caught += 1;
+        combo = Math.min(FEEL.comboMax, combo === 0 ? 1 : combo + FEEL.comboStep);
+        const points = FEEL.goodNotePoints * combo;
+        bonus += points;
+        pop(combo > 1 ? "+" + points + "  x" + combo + " combo" : "+" + points, cx, player.y - 8, C.accent);
         continue;
       }
       if (n.kind === "coffee") {
@@ -265,6 +278,7 @@ function update(dt) {
         continue;
       }
       sanity = Math.max(0, sanity - FEEL.hitDamage);
+      combo = 0;
       hurtTimer = FEEL.hurtFlash;
       shake = FEEL.shakeTime;
       flash = FEEL.hitFlash;
@@ -488,7 +502,7 @@ function drawHud() {
   ctx.fillText("0:" + String(remaining).padStart(2, "0"), stage.x + stage.w / 2, 22);
   ctx.textAlign = "right";
   ctx.fillStyle = C.ink;
-  ctx.fillText("SCORE " + String(Math.floor(elapsed) + caught).padStart(3, "0"), right, 22);
+  ctx.fillText("SCORE " + String(currentScore()).padStart(3, "0"), right, 22);
 
   // Second row: sanity label, meter, value.
   ctx.font = "11px " + MONO;
@@ -531,7 +545,7 @@ function drawKey(cx, top) {
   const cols = [
     { kind: "bad", text: "make it pop", label: "DODGE", sub: "-20 sanity" },
     { kind: "coffee", text: "", label: "CATCH", sub: "+15 sanity" },
-    { kind: "good", text: "approved", label: "CATCH", sub: "+1 point" },
+    { kind: "good", text: "approved", label: "CATCH", sub: "+" + FEEL.goodNotePoints + " points" },
   ];
   const gap = Math.min(124, (stage.w - 36) / 3);
   cols.forEach((c, i) => {
@@ -555,6 +569,10 @@ function drawKey(cx, top) {
     ctx.fillStyle = C.inkSoft;
     ctx.fillText(c.sub, x, top + 90);
   });
+  ctx.textAlign = "center";
+  ctx.font = "12px " + SANS;
+  ctx.fillStyle = C.inkSoft;
+  ctx.fillText("Keep the compliments coming, up to x" + FEEL.comboMax + ". One hit resets it.", cx, top + 118);
 }
 
 function drawDeskMarks() {
@@ -642,7 +660,7 @@ function drawScreen() {
   }
 
   const won = state === "won";
-  const score = Math.floor(elapsed) + caught;
+  const score = currentScore();
   ctx.fillStyle = won ? C.accent : C.danger;
   ctx.font = "11px " + MONO;
   ctx.fillText(won ? "ROUND COMPLETE" : "SANITY 000", cx, y);
@@ -741,7 +759,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Exposed for testing.
-window.__game = { player, notes, stage, startRound, get state() { return state; }, get best() { return best; }, get buttons() { return buttons; }, get elapsed() { return elapsed; }, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
+window.__game = { player, notes, stage, startRound, get state() { return state; }, get best() { return best; }, get buttons() { return buttons; }, get elapsed() { return elapsed; }, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return currentScore(); }, get combo() { return combo; }, pops };
 </script>
 </body>
 </html>

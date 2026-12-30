@@ -13,7 +13,7 @@ Not everything falling is bad. Coffee cups heal you. Good notes ("approved", "lo
 - **Win:** survive 60 seconds and the project ships. The win screen says "Shipped."
 - **Lose:** every bad note that hits you drains your sanity bar. At zero it is "Back to the drawing board."
 - Notes fall faster and more often the longer you last.
-- **Score:** seconds survived plus good notes caught. Your best score is saved on your device.
+- **Score:** seconds survived plus 5 points per good note caught, multiplied by your combo. Each good note caught without taking a hit raises the combo by 1, up to x4. A hit resets it. Your best score is saved on your device.
 
 ## The look
 
