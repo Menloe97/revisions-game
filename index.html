@@ -84,6 +84,10 @@ let hurtTimer = 0;
 let spawnCount = 0;
 let caught = 0;
 let elapsed = 0;
+const BEST_KEY = "revisions-best";
+let best = 0;
+try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) { best = 0; }
+let newBest = false;
 let state = "start";   // start | play | won | lost
 let buttons = [];      // clickable buttons drawn this frame
 let shake = 0;
@@ -165,7 +169,17 @@ function progress() {
   return Math.min(1, elapsed / FEEL.roundLength);
 }
 
+function saveBest() {
+  const score = Math.floor(elapsed) + caught;
+  newBest = score > best;
+  if (newBest) {
+    best = score;
+    try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) { /* private mode, keep it for this visit */ }
+  }
+}
+
 function startRound() {
+  newBest = false;
   notes.length = 0;
   pops.length = 0;
   sanity = 100;
@@ -188,6 +202,7 @@ function update(dt) {
   if (elapsed >= FEEL.roundLength) {
     elapsed = FEEL.roundLength;
     state = "won";
+    saveBest();
     return;
   }
   hurtTimer = Math.max(0, hurtTimer - dt);
@@ -236,7 +251,7 @@ function update(dt) {
       shake = FEEL.shakeTime;
       flash = FEEL.hitFlash;
       pop("-" + FEEL.hitDamage, cx, player.y - 8, C.danger);
-      if (sanity === 0) { over = true; state = "lost"; }
+      if (sanity === 0) { over = true; state = "lost"; saveBest(); }
     }
   }
 }
@@ -532,6 +547,11 @@ function drawScreen() {
     ctx.fillStyle = C.inkSoft;
     ctx.font = "11px " + MONO;
     ctx.fillText(narrow ? "SLIDE YOUR THUMB TO MOVE" : "ARROWS OR A / D TO MOVE", cx, y);
+    if (best > 0) {
+      y += 26;
+      ctx.fillStyle = C.ink;
+      ctx.fillText("BEST " + String(best).padStart(3, "0"), cx, y);
+    }
     return;
   }
 
@@ -569,7 +589,17 @@ function drawScreen() {
   ctx.font = "600 14px " + MONO;
   ctx.fillText(String(score).padStart(3, "0"), cx + bw / 2 - 16, y + 28);
   ctx.fillText(String(caught).padStart(2, "0"), cx + bw / 2 - 16, y + 54);
-  y += bh + 32;
+  y += bh;
+  ctx.font = "11px " + MONO;
+  ctx.textAlign = "center";
+  if (newBest) {
+    ctx.fillStyle = C.accent;
+    ctx.fillText("NEW BEST", cx, y + 22);
+  } else {
+    ctx.fillStyle = C.inkSoft;
+    ctx.fillText("BEST " + String(best).padStart(3, "0"), cx, y + 22);
+  }
+  y += 44;
   ctx.textAlign = "center";
   drawButton("Play again", cx, y, true);
 }
@@ -623,7 +653,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Exposed for testing.
-window.__game = { player, notes, stage, startRound, get state() { return state; }, get buttons() { return buttons; }, get elapsed() { return elapsed; }, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
+window.__game = { player, notes, stage, startRound, get state() { return state; }, get best() { return best; }, get buttons() { return buttons; }, get elapsed() { return elapsed; }, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
 </script>
 </body>
 </html>
