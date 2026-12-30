@@ -37,6 +37,8 @@ let sanity = 100;
 let over = false;
 let hurtTimer = 0;
 let spawnCount = 0;
+let caught = 0;
+let elapsed = 0;
 const NOTE_TEXT = [
   "make the logo bigger", "can it pop more?", "try Comic Sans", "my nephew does design",
   "make it pop", "one small change", "can we see 12 more options", "love it, but…"
@@ -57,7 +59,13 @@ canvas.addEventListener("pointercancel", () => { pointerX = null; });
 
 function spawnNote() {
   spawnCount++;
-  // Every fourth drop is a coffee cup.
+  // Every fourth drop is a coffee cup, every fifth is a good note.
+  if (spawnCount % 5 === 0) {
+    const GOOD = ["approved", "love it", "ship it"];
+    const w = 110, h = 40;
+    notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: 150 + Math.random() * 50, kind: "good", text: GOOD[Math.floor(Math.random() * GOOD.length)] });
+    return;
+  }
   if (spawnCount % 4 === 0) {
     const w = 36, h = 40;
     notes.push({ x: Math.random() * (W - w), y: -h, w, h, speed: 150 + Math.random() * 40, kind: "coffee", text: "" });
@@ -80,6 +88,7 @@ function hits(a, b) {
 
 function update(dt) {
   if (over) return;
+  elapsed += dt;
   hurtTimer = Math.max(0, hurtTimer - dt);
   let dir = 0;
   if (keys.ArrowLeft || keys.a || keys.A) dir -= 1;
@@ -103,6 +112,10 @@ function update(dt) {
     if (hits(notes[i], player)) {
       const kind = notes[i].kind;
       notes.splice(i, 1);
+      if (kind === "good") {
+        caught++;
+        continue;
+      }
       if (kind === "coffee") {
         sanity = Math.min(100, sanity + 15);
         continue;
@@ -139,6 +152,19 @@ function draw() {
       ctx.stroke();
       continue;
     }
+    if (n.kind === "good") {
+      ctx.fillStyle = "#fbfaf6";
+      ctx.fillRect(n.x, n.y, n.w, n.h);
+      ctx.strokeStyle = "#2b4bff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(n.x + 1, n.y + 1, n.w - 2, n.h - 2);
+      ctx.fillStyle = "#2b4bff";
+      ctx.font = "600 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(n.text, n.x + n.w / 2, n.y + n.h / 2);
+      continue;
+    }
     ctx.fillStyle = "#f2d24b";
     ctx.fillRect(n.x, n.y, n.w, n.h);
     ctx.fillStyle = "#1c1b18";
@@ -162,6 +188,9 @@ function draw() {
   ctx.fillRect(16, 34, bw, 8);
   ctx.fillStyle = "#2b4bff";
   ctx.fillRect(16, 34, bw * sanity / 100, 8);
+  ctx.fillStyle = "#1c1b18";
+  ctx.textAlign = "right";
+  ctx.fillText("SCORE " + (Math.floor(elapsed) + caught), W - 16, 26);
 
   if (over) {
     ctx.fillStyle = "rgba(244,241,234,0.85)";
@@ -184,7 +213,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Exposed for testing.
-window.__game = { player, notes, get sanity() { return sanity; }, get over() { return over; } };
+window.__game = { player, notes, get sanity() { return sanity; }, get over() { return over; }, get caught() { return caught; }, get score() { return Math.floor(elapsed) + caught; } };
 </script>
 </body>
 </html>
