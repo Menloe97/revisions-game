@@ -524,6 +524,65 @@ function drawButton(label, cx, y, primary) {
   return h;
 }
 
+
+// Title screen key: the three things that fall, and what each one does.
+function drawKey(cx, top) {
+  const cols = [
+    { kind: "bad", text: "make it pop", label: "DODGE", sub: "-20 sanity" },
+    { kind: "coffee", text: "", label: "CATCH", sub: "+15 sanity" },
+    { kind: "good", text: "approved", label: "CATCH", sub: "+1 point" },
+  ];
+  const gap = Math.min(124, (stage.w - 36) / 3);
+  cols.forEach((c, i) => {
+    const x = cx + (i - 1) * gap;
+    if (c.kind === "bad") {
+      ctx.font = "500 13px " + SANS;
+      const w = Math.ceil(ctx.measureText(c.text).width) + 28;
+      drawSticky({ x: x - w / 2, y: top, w, h: 46, text: c.text, tilt: -0.04 });
+    } else if (c.kind === "coffee") {
+      drawCoffee({ x: x - 20, y: top + 1 });
+    } else {
+      const w = 104;
+      drawGood({ x: x - w / 2, y: top + 4, w, h: 38, text: c.text });
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = "600 11px " + MONO;
+    ctx.fillStyle = C.ink;
+    ctx.fillText(c.label, x, top + 74);
+    ctx.font = "11px " + MONO;
+    ctx.fillStyle = C.inkSoft;
+    ctx.fillText(c.sub, x, top + 90);
+  });
+}
+
+function drawDeskMarks() {
+  if (stage.w >= W) return;
+  // Crop marks just outside each corner of the artboard.
+  ctx.save();
+  ctx.strokeStyle = "#b5afa0";
+  ctx.lineWidth = 1;
+  const gap = 10, len = 16, inset = 28;
+  ctx.beginPath();
+  for (const x of [stage.x, stage.x + stage.w]) {
+    const dir = x === stage.x ? -1 : 1;
+    for (const y of [inset, H - inset]) {
+      ctx.moveTo(x + dir * gap, y + 0.5);
+      ctx.lineTo(x + dir * (gap + len), y + 0.5);
+    }
+  }
+  ctx.stroke();
+  if (stage.x > 48) {
+    ctx.fillStyle = "#8d877a";
+    ctx.font = "10px " + MONO;
+    ctx.translate(stage.x - 24, H / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.fillText("REVISIONS   /   DODGE THE NOTES, CATCH THE COFFEE", 0, 0);
+  }
+  ctx.restore();
+}
+
 function drawScreen() {
   buttons = [];
   const cx = stage.x + stage.w / 2;
@@ -568,6 +627,15 @@ function drawScreen() {
       y += 26;
       ctx.fillStyle = C.ink;
       ctx.fillText("BEST " + String(best).padStart(3, "0"), cx, y);
+    }
+    // Key sits near the bottom, if there is room under the best score.
+    const keyTop = H - 150;
+    if (keyTop > y + 36) {
+      ctx.strokeStyle = C.line;
+      ctx.beginPath();
+      ctx.moveTo(stage.x + 36, keyTop - 28.5); ctx.lineTo(stage.x + stage.w - 36, keyTop - 28.5);
+      ctx.stroke();
+      drawKey(cx, keyTop);
     }
     return;
   }
@@ -629,6 +697,7 @@ function draw() {
     ctx.translate((Math.random() - 0.5) * 2 * amt, (Math.random() - 0.5) * 2 * amt);
   }
   drawBackground();
+  drawDeskMarks();
 
   for (const n of notes) {
     if (n.kind === "coffee") drawCoffee(n);
