@@ -238,7 +238,8 @@ function update(dt) {
     const target = pointerX - player.w / 2;
     player.x += (target - player.x) * Math.min(1, dt * FEEL.touchFollow);
   }
-  player.x = Math.max(stage.x + 6, Math.min(stage.x + stage.w - player.w - 6, player.x));
+  // Leave room for the selection handles so they never clip at the artboard edge.
+  player.x = Math.max(stage.x + 12, Math.min(stage.x + stage.w - player.w - 12, player.x));
   player.y = H - player.h - 44;
 
   spawnTimer -= dt;
@@ -719,7 +720,7 @@ function draw() {
 
   drawHud();
 
-  if (flash > 0) {
+  if (flash > 0 && state === "play") {
     ctx.fillStyle = "rgba(224, 72, 44, " + (0.22 * flash / FEEL.hitFlash) + ")";
     ctx.fillRect(0, 0, W, H);
   }
