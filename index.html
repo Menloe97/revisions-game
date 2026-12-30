@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Revisions</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #f4f1ea; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+// Smallest loop: a player moves, notes fall. Plain shapes for now.
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let W = 0, H = 0;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+const player = { x: 0, y: 0, w: 64, h: 48, speed: 420 };
+const keys = {};
+let pointerX = null;
+const notes = [];
+let spawnTimer = 0;
+const NOTE_TEXT = [
+  "make the logo bigger", "can it pop more?", "try Comic Sans", "my nephew does design",
+  "make it pop", "one small change", "can we see 12 more options", "love it, but…"
+];
+
+function resetPlayer() {
+  player.x = W / 2 - player.w / 2;
+  player.y = H - player.h - 40;
+}
+resetPlayer();
+
+window.addEventListener("keydown", (e) => { keys[e.key] = true; });
+window.addEventListener("keyup", (e) => { keys[e.key] = false; });
+canvas.addEventListener("pointerdown", (e) => { pointerX = e.clientX; });
+canvas.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType === "touch") pointerX = e.clientX; });
+canvas.addEventListener("pointerup", () => { pointerX = null; });
+canvas.addEventListener("pointercancel", () => { pointerX = null; });
+
+function spawnNote() {
+  const w = 150, h = 44;
+  notes.push({
+    x: Math.random() * (W - w),
+    y: -h,
+    w, h,
+    speed: 160 + Math.random() * 60,
+    text: NOTE_TEXT[Math.floor(Math.random() * NOTE_TEXT.length)]
+  });
+}
+
+function update(dt) {
+  let dir = 0;
+  if (keys.ArrowLeft || keys.a || keys.A) dir -= 1;
+  if (keys.ArrowRight || keys.d || keys.D) dir += 1;
+  player.x += dir * player.speed * dt;
+  if (pointerX !== null) {
+    const target = pointerX - player.w / 2;
+    player.x += (target - player.x) * Math.min(1, dt * 18);
+  }
+  player.x = Math.max(0, Math.min(W - player.w, player.x));
+  player.y = H - player.h - 40;
+
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) {
+    spawnNote();
+    spawnTimer = 0.9;
+  }
+  for (let i = notes.length - 1; i >= 0; i--) {
+    notes[i].y += notes[i].speed * dt;
+    if (notes[i].y > H + 20) notes.splice(i, 1);
+  }
+}
+
+function draw() {
+  ctx.fillStyle = "#f4f1ea";
+  ctx.fillRect(0, 0, W, H);
+
+  for (const n of notes) {
+    ctx.fillStyle = "#f2d24b";
+    ctx.fillRect(n.x, n.y, n.w, n.h);
+    ctx.fillStyle = "#1c1b18";
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(n.text, n.x + n.w / 2, n.y + n.h / 2, n.w - 12);
+  }
+
+  ctx.fillStyle = "#2b4bff";
+  ctx.fillRect(player.x, player.y, player.w, player.h);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Exposed for testing.
+window.__game = { player, notes };
+</script>
+</body>
+</html>
