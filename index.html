@@ -464,7 +464,14 @@ function drawPlayer() {
     ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
     ctx.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
   }
-  // Layer name tag.
+  drawPlayerLabel(sel);
+  ctx.restore();
+}
+
+// Layer name tag. Drawn again after everything else so nothing covers it.
+function drawPlayerLabel(sel) {
+  const { x, y } = player;
+  ctx.save();
   ctx.font = "10px " + MONO;
   const label = "final_v7";
   const tw = ctx.measureText(label).width;
@@ -475,6 +482,33 @@ function drawPlayer() {
   ctx.textBaseline = "middle";
   ctx.fillText(label, x + 3, y - 10);
   ctx.restore();
+}
+
+function drawPopups() {
+  ctx.save();
+  ctx.font = "600 13px " + MONO;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  // Newest popup sits just above the layer name tag. Older ones are stacked above it.
+  let lowest = player.y - 36;
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i];
+    const index = pops.length - 1 - i;
+    if (index >= 3) continue;
+    const y = Math.min(player.y - 36 - p.t * 36, lowest);
+    lowest = y - 23;
+    const tw = ctx.measureText(p.text).width;
+    const bw = tw + 12;
+    const x = Math.max(stage.x + 12 + bw / 2, Math.min(stage.x + stage.w - 12 - bw / 2, player.x + player.w / 2));
+    ctx.globalAlpha = Math.min(1, (0.8 - p.t) / 0.3);
+    ctx.fillStyle = "rgba(244, 241, 234, 0.92)";
+    roundRect(x - bw / 2, y - 10, bw, 20, 4);
+    ctx.fill();
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, x, y + 0.5);
+  }
+  ctx.restore();
+  drawPlayerLabel(hurtTimer > 0 ? C.danger : C.accent);
 }
 
 function drawHud() {
@@ -726,15 +760,7 @@ function draw() {
 
   drawPlayer();
 
-  for (const p of pops) {
-    ctx.globalAlpha = 1 - p.t / 0.8;
-    ctx.fillStyle = p.color;
-    ctx.font = "600 13px " + MONO;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(p.text, p.x, p.y - p.t * 36);
-    ctx.globalAlpha = 1;
-  }
+  drawPopups();
 
   drawHud();
 
